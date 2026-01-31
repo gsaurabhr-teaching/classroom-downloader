@@ -1,51 +1,120 @@
-import httplib2
 import os
+os.environ['OAUTHLIB_RELAX_TOKEN_SCOPE'] = '1'
 import json
 
-import googleapiclient.http
+# import googleapiclient.http
 import googleapiclient.errors
 
-from apiclient import discovery
-from oauth2client import client
-from oauth2client import tools
-from oauth2client.file import Storage
+from googleapiclient import discovery
+# from oauth2client import client
+# from oauth2client import tools
+# from oauth2client.file import Storage
+
+import os
+from google.oauth2.credentials import Credentials
+from google.auth.transport.requests import Request
+from google_auth_oauthlib.flow import InstalledAppFlow
 
 flags = None
 
 # Before modifying scopes, delete credentials stored at ~/.credentials/classroom.googleapis.com-python-quickstart.json
-SCOPES = 'https://www.googleapis.com/auth/classroom.coursework.students.readonly', \
-    'https://www.googleapis.com/auth/classroom.courses.readonly', \
-    'https://www.googleapis.com/auth/classroom.coursework.me.readonly', \
-    'https://www.googleapis.com/auth/drive', \
-    'https://www.googleapis.com/auth/classroom.rosters.readonly'
+SCOPES = [
+    "https://www.googleapis.com/auth/classroom.courses.readonly",
+    "https://www.googleapis.com/auth/classroom.rosters.readonly",
+    "https://www.googleapis.com/auth/classroom.coursework.me.readonly",
+    "https://www.googleapis.com/auth/classroom.coursework.students.readonly",
+    "https://www.googleapis.com/auth/classroom.student-submissions.me.readonly",
+    "https://www.googleapis.com/auth/classroom.student-submissions.students.readonly",
+    "https://www.googleapis.com/auth/drive",
+]
+
+
+TOKEN_FILE = "token.json"
 CLIENT_SECRET_FILE = 'client_secret.json'
 APPLICATION_NAME = 'Classroom API Python Quickstart'
 
 with open("settings.json") as settings:
     type_conversions = json.load(settings)
 
-
 def get_credentials():
-    """Gets valid user credentials from storage.
-    If nothing has been stored, or if the stored credentials are invalid,
-    the OAuth2 flow is completed to obtain the new credentials.
-    Returns:
-        Credentials, the obtained credential.
     """
-    home_dir = os.path.expanduser('~')
-    credential_dir = os.path.join(home_dir, '.credentials')
-    if not os.path.exists(credential_dir):
-        os.makedirs(credential_dir)
-    credential_path = os.path.join(credential_dir, 'classroom.googleapis.com-python-quickstart.json')
+    Gets valid user credentials from local storage.
+    If credentials are missing or invalid, completes OAuth2 flow.
+    Returns:
+        google.oauth2.credentials.Credentials
+    """
+    
+    creds = None
 
-    store = Storage(credential_path)
-    credentials = store.get()
-    if not credentials or credentials.invalid:
-        flow = client.flow_from_clientsecrets(CLIENT_SECRET_FILE, SCOPES)
-        flow.user_agent = APPLICATION_NAME
-        credentials = tools.run_flow(flow, store, flags)
-        print('Storing credentials to ' + credential_path)
-    return credentials
+    # Load existing credentials
+    if os.path.exists(TOKEN_FILE):
+        creds = Credentials.from_authorized_user_file(
+            TOKEN_FILE, SCOPES
+        )
+
+    # If credentials are missing or invalid
+    if not creds or not creds.valid:
+        if creds and creds.expired and creds.refresh_token:
+            # Silent refresh
+            creds.refresh(Request())
+        else:
+            # Interactive OAuth flow
+            flow = InstalledAppFlow.from_client_secrets_file(
+                CLIENT_SECRET_FILE, SCOPES
+            )
+            creds = flow.run_local_server(
+                host="localhost",
+                port=0,
+                authorization_prompt_message="Please visit this URL to authorize:",
+                success_message="Authorization complete. You may close this window.",
+                open_browser=True, include_granted_scopes=False
+            )
+
+        # Persist credentials
+        with open(TOKEN_FILE, "w") as token:
+            token.write(creds.to_json())
+
+    return creds
+# def get_credentials():
+#     """Gets valid user credentials from storage.
+#     If nothing has been stored, or if the stored credentials are invalid,
+#     the OAuth2 flow is completed to obtain the new credentials.
+#     Returns:
+#         Credentials, the obtained credential.
+#     """
+#     creds = None
+#     # The file token.json stores the user's access and refresh tokens
+#     if os.path.exists('token.json'):
+#         creds = Credentials.from_authorized_user_file('token.json', SCOPES)
+    
+#     # If there are no (valid) credentials available, let the user log in
+#     if not creds or not creds.valid:
+#         if creds and creds.expired and creds.refresh_token:
+#             creds.refresh(Request())
+#         else:
+#             flow = InstalledAppFlow.from_client_secrets_file(
+#                 'client_secret.json', SCOPES)
+#             creds = flow.run_local_server(port=0)
+        
+#         # Save the credentials for the next run
+#         with open('token.json', 'w') as token:
+#             token.write(creds.to_json())
+
+#     return creds
+#     home_dir = os.path.expanduser('~')
+#     credential_dir = os.path.join(home_dir, '.credentials')
+#     if not os.path.exists(credential_dir):
+#         os.makedirs(credential_dir)
+#     credential_path = os.path.join(credential_dir, 'classroom.googleapis.com-python-quickstart.json')
+
+#     store = Storage(credential_path)
+#     credentials = store.get()
+#     if not credentials or credentials.invalid:
+#         flow = client.flow_from_clientsecrets(CLIENT_SECRET_FILE, SCOPES)
+#         flow.user_agent = APPLICATION_NAME
+#         credentials = tools.run_flow(flow, store, flags)
+#         print('Storing credentials to ' + credential_path)
+#     return credentials
 
 
 # Takes the class list json output from the API, returns a list of nothing but the class names and their id numbers
@@ -78,7 +147,7 @@ def parse_submissions(submissions, classroom_service):
         try:
             temp = temp.get('attachments')
             for driveFile in temp:
-                link.append(parse_link(driveFile.get('driveFile').get('alternateLink')))
+                link.append(driveFile.get("driveFile").get("id"))
             final.append([name, link])
         except (AttributeError, TypeError):
             pass
@@ -133,9 +202,9 @@ def download_file(drive_service, name, file_id):
 
 def main():
     credentials = get_credentials()
-    http = credentials.authorize(httplib2.Http())
-    classroom_service = discovery.build('classroom', 'v1', http=http)
-    drive_service = discovery.build('drive', 'v3', http=http)
+    # http = credentials.authorize(httplib2.Http())
+    classroom_service = discovery.build('classroom', 'v1', credentials=credentials)
+    drive_service = discovery.build('drive', 'v3', credentials=credentials)
     
     course_select = True
     assignment_select = True
